@@ -51,12 +51,16 @@ beliebigen Ort kopiert werden (keine Installation nötig).
 
 ### Neues Release veröffentlichen
 
-1. Version in `Cargo.toml` (und `res/app.rc`) erhöhen und pushen.
-2. Auf GitHub unter **Actions → Release → Run workflow** starten.
+Die Version wird mit jedem Release um eins erhöht (0.2.1, 0.2.2, …):
 
-GitHub Actions baut dann die .exe, legt den Tag `v<Version>` an und hängt die Datei an das
-Release an (`.github/workflows/release.yml`). Alternativ löst auch ein gepushter Tag
-(`git tag v0.2.1` + `git push origin v0.2.1`) das Release aus.
+1. Version in `Cargo.toml` und `res/app.rc` erhöhen, `Cargo.lock` aktualisieren
+   (`cargo check` genügt).
+2. Committen und auf `main` pushen.
+
+Ändert ein Push die Version in der `Cargo.toml`, baut GitHub Actions automatisch die .exe,
+legt den Tag `v<Version>` an und erstellt das Release (`.github/workflows/release.yml`).
+Pushes ohne neue Version lösen kein Release aus. Manuell geht es auch über
+**Actions → Release → Run workflow**.
 
 ## Projektaufbau
 

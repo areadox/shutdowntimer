@@ -1,50 +1,77 @@
 name: Release
 
 # Baut die Windows-.exe und hängt sie an ein GitHub-Release an.
-# Auslöser: unter „Actions → Release → Run workflow“ starten
-# (Tag v<Version aus Cargo.toml> wird automatisch angelegt) – oder einen Tag wie v0.2.0 pushen.
+#
+# Auslöser:
+#  - Push auf main, der die Cargo.toml ändert (Versionssprung): Gibt es den Tag
+#    v<Version> noch nicht, wird er angelegt und das Release erstellt.
+#    Ohne neue Version passiert nichts.
+#  - Manuell unter „Actions → Release → Run workflow“ (aktuelle Version aus Cargo.toml).
+#  - Ein gepushter Tag wie v0.2.1.
 on:
   push:
-    tags:
-      - "v*"
+    branches: [main]
+    paths: [Cargo.toml]
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   build:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
 
-      - name: Rust installieren
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Bauen
-        run: cargo build --release --locked
-
-      - name: Datei vorbereiten
+      - name: Version bestimmen
         id: version
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Copy-Item target/release/auto-shutdown.exe dist/auto-shutdown.exe
           if ("${{ github.ref_type }}" -eq "tag") {
             $tag = "${{ github.ref_name }}"
           } else {
             $ver = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
             $tag = "v$ver"
           }
+          $vorhanden = [bool](git tag --list $tag)
+          # Bei Push auf main nur dann ein Release, wenn die Version neu ist
+          $release = -not ("${{ github.event_name }}" -eq "push" -and "${{ github.ref_type }}" -eq "branch" -and $vorhanden)
           "tag=$tag" >> $env:GITHUB_OUTPUT
+          "release=$($release.ToString().ToLower())" >> $env:GITHUB_OUTPUT
+          if ($release) { Write-Host "Release $tag wird erstellt." } else { Write-Host "$tag existiert bereits – kein neues Release." }
+
+      - name: Rust installieren
+        if: steps.version.outputs.release == 'true'
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Bauen
+        if: steps.version.outputs.release == 'true'
+        run: cargo build --release --locked
+
+      - name: Datei vorbereiten
+        if: steps.version.outputs.release == 'true'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item target/release/auto-shutdown.exe dist/auto-shutdown.exe
 
       - name: Als Artefakt hochladen
+        if: steps.version.outputs.release == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: auto-shutdown
+          name: auto-shutdown-${{ steps.version.outputs.tag }}
           path: dist/auto-shutdown.exe
 
       - name: Release erstellen
+        if: steps.version.outputs.release == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
