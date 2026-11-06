@@ -1,0 +1,32 @@
+// Ressourcen: Programmsymbol, Manifest (moderne Steuerelemente, DPI) und Dateiinfos
+1 ICON "icon.ico"
+1 24 "app.manifest"
+
+1 VERSIONINFO
+FILEVERSION 0,2,0,0
+PRODUCTVERSION 0,2,0,0
+FILEFLAGSMASK 0x3fL
+FILEFLAGS 0x0L
+FILEOS 0x40004L
+FILETYPE 0x1L
+FILESUBTYPE 0x0L
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040704b0"
+    BEGIN
+      VALUE "CompanyName", "Areadox"
+      VALUE "FileDescription", "Auto-Shutdown"
+      VALUE "FileVersion", "0.2.0"
+      VALUE "InternalName", "auto-shutdown"
+      VALUE "LegalCopyright", "(c) 2026 Areadox"
+      VALUE "OriginalFilename", "auto-shutdown.exe"
+      VALUE "ProductName", "Auto-Shutdown"
+      VALUE "ProductVersion", "0.2.0"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0407, 1200
+  END
+END

@@ -1,0 +1,52 @@
+name: Release
+
+# Baut die Windows-.exe und hängt sie an ein GitHub-Release an.
+# Auslöser: ein Tag wie v0.2.0 pushen – oder manuell unter „Actions“ starten.
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust installieren
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Bauen
+        run: cargo build --release --locked
+
+      - name: Datei vorbereiten
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item target/release/auto-shutdown.exe dist/auto-shutdown.exe
+
+      - name: Als Artefakt hochladen
+        uses: actions/upload-artifact@v4
+        with:
+          name: auto-shutdown
+          path: dist/auto-shutdown.exe
+
+      - name: Release erstellen
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Auto-Shutdown ${{ github.ref_name }}
+          files: dist/auto-shutdown.exe
+          body: |
+            **Download:** `auto-shutdown.exe` herunterladen, an einen beliebigen Ort legen und starten –
+            keine Installation nötig. Das Programm erscheint als rotes Power-Symbol im Infobereich.
+
+            - Linksklick: Einstellungen (Uhrzeit, Vorwarnzeit, Wiederholen, Autostart)
+            - Rechtsklick: Menü (Aktiv, Aussetzen, Testen, Beenden)
+
+            Hinweis: Die .exe ist nicht signiert. Windows SmartScreen kann beim ersten Start warnen –
+            „Weitere Informationen“ → „Trotzdem ausführen“.

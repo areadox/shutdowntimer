@@ -1,1 +1,82 @@
-# shutdowntimer
+# Auto-Shutdown
+
+Kleines Windows-Tool in Rust, das im Infobereich (Tray) läuft:
+Zur eingestellten Uhrzeit erscheint ein Countdown-Fenster. Wird es nicht rechtzeitig mit
+**„PC anlassen“** bestätigt, fährt der PC herunter.
+
+## Download
+
+Die fertige `auto-shutdown.exe` gibt es unter
+[**Releases**](https://github.com/areadox/shutdowntimer/releases/latest).
+Herunterladen, an einen beliebigen Ort legen und starten – keine Installation nötig.
+
+> Die .exe ist nicht signiert. Windows SmartScreen kann beim ersten Start warnen –
+> „Weitere Informationen“ → „Trotzdem ausführen“.
+
+## Funktionen
+
+- **Tray-Symbol** mit Tooltip („Nächste Abfrage: heute 23:00“)
+- **Linksklick** öffnet die Einstellungen, **Rechtsklick** das Menü:
+  - Abfrage aktiv (an/aus)
+  - Nächste Abfrage aussetzen
+  - Abfrage testen (15-Sekunden-Countdown, fährt nicht herunter)
+  - Einstellungen …
+  - Beenden
+- **Einstellungsfenster**
+  - Uhrzeit der Abfrage
+  - Vorwarnzeit in Sekunden (10–3600)
+  - Erneut fragen nach X Minuten, wenn „PC anlassen“ gewählt wurde (0 = erst am nächsten Tag)
+  - Abfrage aktiv
+  - Programme zwangsweise beenden (`shutdown /f` – ungespeicherte Daten gehen verloren)
+  - Mit Windows starten (Eintrag unter `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`)
+- **Countdown-Fenster** immer im Vordergrund, mit Restzeit und Fortschrittsbalken
+  (in den letzten 10 Sekunden rot); Buttons „PC anlassen“ und „Jetzt herunterfahren“
+- War der PC zum geplanten Zeitpunkt im Standby, wird die Abfrage nicht nachgeholt
+  (Kulanz 5 Minuten), sondern auf den nächsten Termin verschoben
+- Nur eine Instanz: ein zweiter Start öffnet die Einstellungen der laufenden Instanz
+- Eingebettetes Programmsymbol, moderne Windows-Steuerelemente, DPI-Unterstützung
+
+Einstellungen werden in `%APPDATA%\AutoShutdown\einstellungen.ini` gespeichert.
+
+## Bauen
+
+Voraussetzung: Rust mit MSVC-Toolchain (Visual Studio Build Tools inkl. Windows SDK).
+
+```powershell
+cargo build --release
+```
+
+Die fertige Datei liegt unter `target\release\auto-shutdown.exe` und kann an einen
+beliebigen Ort kopiert werden (keine Installation nötig).
+
+### Neues Release veröffentlichen
+
+Version in `Cargo.toml` (und `res/app.rc`) erhöhen, committen und einen Tag pushen:
+
+```powershell
+git tag v0.2.1
+git push origin v0.2.1
+```
+
+GitHub Actions baut dann automatisch die .exe und hängt sie an das Release an
+(`.github/workflows/release.yml`).
+
+## Projektaufbau
+
+```
+shutdowntimer/
+├─ .github/workflows/release.yml   baut die .exe und erstellt das Release
+├─ Cargo.toml
+├─ build.rs            bettet die Ressourcen in die .exe ein
+├─ res/
+│  ├─ app.rc           Ressourcen-Skript (Symbol, Manifest, Dateiinfos)
+│  ├─ app.manifest     moderne Steuerelemente + DPI
+│  └─ icon.ico         Programmsymbol
+└─ src/main.rs         Programm (reine Win32-API über windows-sys)
+```
+
+## Hinweise
+
+- Ein bereits ausgelöstes Herunterfahren lässt sich (solange noch möglich) mit `shutdown /a` abbrechen.
+- In Spielen im exklusiven Vollbildmodus kann das Countdown-Fenster verdeckt sein – im
+  randlosen Fenstermodus erscheint es zuverlässig im Vordergrund.
