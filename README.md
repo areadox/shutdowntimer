@@ -51,15 +51,12 @@ beliebigen Ort kopiert werden (keine Installation nötig).
 
 ### Neues Release veröffentlichen
 
-Version in `Cargo.toml` (und `res/app.rc`) erhöhen, committen und einen Tag pushen:
+1. Version in `Cargo.toml` (und `res/app.rc`) erhöhen und pushen.
+2. Auf GitHub unter **Actions → Release → Run workflow** starten.
 
-```powershell
-git tag v0.2.1
-git push origin v0.2.1
-```
-
-GitHub Actions baut dann automatisch die .exe und hängt sie an das Release an
-(`.github/workflows/release.yml`).
+GitHub Actions baut dann die .exe, legt den Tag `v<Version>` an und hängt die Datei an das
+Release an (`.github/workflows/release.yml`). Alternativ löst auch ein gepushter Tag
+(`git tag v0.2.1` + `git push origin v0.2.1`) das Release aus.
 
 ## Projektaufbau
 
