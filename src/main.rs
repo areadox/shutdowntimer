@@ -62,6 +62,7 @@ const ID_CD_TEXT: i32 = 201;
 const ID_CD_BALKEN: i32 = 202;
 const ID_ANLASSEN: i32 = 203;
 const ID_JETZT: i32 = 204;
+const ID_NICHT_MEHR: i32 = 205;
 
 // Menü-IDs
 const M_AKTIV: usize = 1001;
@@ -69,6 +70,7 @@ const M_AUSSETZEN: usize = 1002;
 const M_TEST: usize = 1003;
 const M_EINST: usize = 1004;
 const M_BEENDEN: usize = 1005;
+const M_WDH_BEENDEN: usize = 1006;
 
 const DC_HASDEFID_WERT: isize = 0x534B;
 const PBM_SETSTATE_MSG: u32 = WM_USER + 16;
@@ -157,6 +159,8 @@ impl Config {
 struct App {
     cfg: Config,
     naechste: Option<NaiveDateTime>,
+    /// true, wenn die nächste Abfrage eine Wiederholung nach „PC anlassen“ ist
+    wiederholung: bool,
     haupt: HWND,
     einst: HWND,
     countdown: HWND,
@@ -252,8 +256,9 @@ fn zeit_text(t: NaiveDateTime) -> String {
     }
 }
 
-fn status_text(naechste: Option<NaiveDateTime>, aktiv: bool) -> String {
+fn status_text(naechste: Option<NaiveDateTime>, aktiv: bool, wiederholung: bool) -> String {
     match naechste {
+        Some(t) if wiederholung => format!("Nächste Abfrage: {} (Wiederholung)", zeit_text(t)),
         Some(t) => format!("Nächste Abfrage: {}", zeit_text(t)),
         None if aktiv => "Abfrage läuft gerade".to_string(),
         None => "Abfrage ist deaktiviert".to_string(),
@@ -296,7 +301,7 @@ fn autostart_setzen(an: bool) -> bool {
 // Tray-Symbol
 // ---------------------------------------------------------------------------
 unsafe fn tray(aktion: NOTIFY_ICON_MESSAGE, info: Option<(&str, &str)>) {
-    let (hwnd, icon, naechste, aktiv) = app(|a| (a.haupt, a.icon_klein, a.naechste, a.cfg.aktiv));
+    let (hwnd, icon, naechste, aktiv, wdh) = app(|a| (a.haupt, a.icon_klein, a.naechste, a.cfg.aktiv, a.wiederholung));
     let mut nid: NOTIFYICONDATAW = std::mem::zeroed();
     nid.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
     nid.hWnd = hwnd;
@@ -304,7 +309,7 @@ unsafe fn tray(aktion: NOTIFY_ICON_MESSAGE, info: Option<(&str, &str)>) {
     nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
     nid.uCallbackMessage = WM_TRAY;
     nid.hIcon = icon;
-    kopiere(&mut nid.szTip, &format!("{TITEL}\n{}", status_text(naechste, aktiv)));
+    kopiere(&mut nid.szTip, &format!("{TITEL}\n{}", status_text(naechste, aktiv, wdh)));
     if let Some((titel, text)) = info {
         nid.uFlags |= NIF_INFO;
         kopiere(&mut nid.szInfoTitle, titel);
@@ -317,14 +322,17 @@ unsafe fn tray(aktion: NOTIFY_ICON_MESSAGE, info: Option<(&str, &str)>) {
 /// Zeigt den aktuellen Plan im Tray-Tooltip und im Einstellungsfenster an.
 unsafe fn anzeige_aktualisieren() {
     tray(NIM_MODIFY, None);
-    let (einst, naechste, aktiv) = app(|a| (a.einst, a.naechste, a.cfg.aktiv));
+    let (einst, naechste, aktiv, wdh) = app(|a| (a.einst, a.naechste, a.cfg.aktiv, a.wiederholung));
     if !einst.is_null() {
-        text_setzen(GetDlgItem(einst, ID_STATUS), &status_text(naechste, aktiv));
+        text_setzen(GetDlgItem(einst, ID_STATUS), &status_text(naechste, aktiv, wdh));
     }
 }
 
 unsafe fn neu_planen() {
-    app(|a| a.naechste = naechster_nach(&a.cfg, jetzt()));
+    app(|a| {
+        a.naechste = naechster_nach(&a.cfg, jetzt());
+        a.wiederholung = false;
+    });
     anzeige_aktualisieren();
 }
 
@@ -561,6 +569,15 @@ fn countdown_text(rest: u32, test: bool) -> String {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Ende {
+    /// PC bleibt an, nach „Erneut fragen“-Minuten wieder fragen
+    Anlassen,
+    /// PC bleibt an, Wiederholungen abbrechen – erst zur nächsten regulären Uhrzeit wieder
+    NichtMehrFragen,
+    Herunterfahren,
+}
+
 unsafe fn countdown_oeffnen(test: bool) {
     if !app(|a| a.countdown).is_null() {
         return;
@@ -575,7 +592,7 @@ unsafe fn countdown_oeffnen(test: bool) {
         KLASSE_COUNTDOWN,
         WS_OVERLAPPED | WS_CAPTION,
         WS_EX_TOPMOST | WS_EX_CONTROLPARENT | WS_EX_DLGMODALFRAME,
-        420,
+        460,
         170,
         true,
     );
@@ -592,14 +609,22 @@ unsafe fn countdown_oeffnen(test: bool) {
 }
 
 unsafe fn countdown_aufbauen(h: HWND) {
-    let (font, gross, rest, test) = app(|a| (a.font, a.font_gross, a.rest, a.test));
-    ctrl(h, "Static", "Der PC wird gleich heruntergefahren", 0, 0, 20, 16, 380, 30, -1, gross);
-    ctrl(h, "Static", &countdown_text(rest, test), 0, 0, 20, 50, 380, 20, ID_CD_TEXT, font);
-    let balken = ctrl(h, "msctls_progress32", "", PBS_SMOOTH, 0, 20, 78, 380, 16, ID_CD_BALKEN, font);
+    let (font, gross, rest, test, wiederholen) = app(|a| (a.font, a.font_gross, a.rest, a.test, a.cfg.wiederholen));
+    ctrl(h, "Static", "Der PC wird gleich heruntergefahren", 0, 0, 20, 16, 420, 30, -1, gross);
+    ctrl(h, "Static", &countdown_text(rest, test), 0, 0, 20, 50, 420, 20, ID_CD_TEXT, font);
+    let balken = ctrl(h, "msctls_progress32", "", PBS_SMOOTH, 0, 20, 78, 420, 16, ID_CD_BALKEN, font);
     SendMessageW(balken, PBM_SETRANGE32, 0, rest as LPARAM);
     SendMessageW(balken, PBM_SETPOS, rest as WPARAM, 0);
-    ctrl(h, "Button", "PC anlassen", WS_TABSTOP | BS_DEFPUSHBUTTON as u32, 0, 20, 116, 185, 36, ID_ANLASSEN, font);
-    ctrl(h, "Button", "Jetzt herunterfahren", WS_TABSTOP | BS_PUSHBUTTON as u32, 0, 215, 116, 185, 36, ID_JETZT, font);
+    // „Heute nicht mehr fragen“ nur, wenn überhaupt wiederholt würde
+    if wiederholen > 0 {
+        let anlassen = format!("Anlassen ({wiederholen} Min.)");
+        ctrl(h, "Button", &anlassen, WS_TABSTOP | BS_DEFPUSHBUTTON as u32, 0, 20, 116, 136, 36, ID_ANLASSEN, font);
+        ctrl(h, "Button", "Heute nicht mehr fragen", WS_TABSTOP | BS_PUSHBUTTON as u32, 0, 162, 116, 136, 36, ID_NICHT_MEHR, font);
+        ctrl(h, "Button", "Jetzt herunterfahren", WS_TABSTOP | BS_PUSHBUTTON as u32, 0, 304, 116, 136, 36, ID_JETZT, font);
+    } else {
+        ctrl(h, "Button", "PC anlassen", WS_TABSTOP | BS_DEFPUSHBUTTON as u32, 0, 20, 116, 207, 36, ID_ANLASSEN, font);
+        ctrl(h, "Button", "Jetzt herunterfahren", WS_TABSTOP | BS_PUSHBUTTON as u32, 0, 233, 116, 207, 36, ID_JETZT, font);
+    }
     SetTimer(h, TIMER_COUNTDOWN, 1000, None);
 }
 
@@ -617,11 +642,11 @@ unsafe fn countdown_tick() {
     let zustand = if rest <= 10 { PBST_ERROR_WERT } else { PBST_NORMAL_WERT };
     SendMessageW(balken, PBM_SETSTATE_MSG, zustand, 0);
     if rest == 0 {
-        countdown_ende(false);
+        countdown_ende(Ende::Herunterfahren);
     }
 }
 
-unsafe fn countdown_ende(anlassen: bool) {
+unsafe fn countdown_ende(aktion: Ende) {
     let (h, test, cfg) = app(|a| {
         let h = a.countdown;
         a.countdown = null_mut();
@@ -634,23 +659,27 @@ unsafe fn countdown_ende(anlassen: bool) {
     DestroyWindow(h);
 
     if test {
-        if !anlassen {
-            meldung(null_mut(), "Test: Jetzt würde der PC heruntergefahren.", MB_ICONINFORMATION);
-        }
+        let text = match aktion {
+            Ende::Herunterfahren => "Test: Jetzt würde der PC heruntergefahren.",
+            Ende::NichtMehrFragen => "Test: Wiederholungen würden jetzt abgebrochen (PC bleibt an).",
+            Ende::Anlassen => return,
+        };
+        meldung(null_mut(), text, MB_ICONINFORMATION);
         return;
     }
-    if anlassen {
-        let n = jetzt();
-        let naechste = if cfg.aktiv && cfg.wiederholen > 0 {
-            Some(n + Duration::minutes(cfg.wiederholen as i64))
-        } else {
-            naechster_nach(&cfg, n)
-        };
-        app(|a| a.naechste = naechste);
-        anzeige_aktualisieren();
-    } else {
-        neu_planen();
-        herunterfahren(cfg.erzwingen);
+    match aktion {
+        Ende::Anlassen if cfg.aktiv && cfg.wiederholen > 0 => {
+            app(|a| {
+                a.naechste = Some(jetzt() + Duration::minutes(cfg.wiederholen as i64));
+                a.wiederholung = true;
+            });
+            anzeige_aktualisieren();
+        }
+        Ende::Anlassen | Ende::NichtMehrFragen => neu_planen(),
+        Ende::Herunterfahren => {
+            neu_planen();
+            herunterfahren(cfg.erzwingen);
+        }
     }
 }
 
@@ -682,8 +711,9 @@ unsafe extern "system" fn proc_countdown(h: HWND, msg: u32, wp: WPARAM, lp: LPAR
         }
         WM_COMMAND => {
             match loword(wp) {
-                ID_ANLASSEN => countdown_ende(true),
-                ID_JETZT => countdown_ende(false),
+                ID_ANLASSEN => countdown_ende(Ende::Anlassen),
+                ID_NICHT_MEHR => countdown_ende(Ende::NichtMehrFragen),
+                ID_JETZT => countdown_ende(Ende::Herunterfahren),
                 _ => {}
             }
             0
@@ -719,7 +749,7 @@ unsafe fn pruefen() {
 }
 
 unsafe fn menue(h: HWND) {
-    let (naechste, aktiv, laeuft) = app(|a| (a.naechste, a.cfg.aktiv, !a.countdown.is_null()));
+    let (naechste, aktiv, laeuft, wdh) = app(|a| (a.naechste, a.cfg.aktiv, !a.countdown.is_null(), a.wiederholung));
     let m = CreatePopupMenu();
     let eintrag = |flags: u32, id: usize, text: &str| {
         let t = w(text);
@@ -727,9 +757,12 @@ unsafe fn menue(h: HWND) {
     };
     let grau = |aus: bool| if aus { MF_GRAYED } else { 0 };
 
-    eintrag(MF_GRAYED, 0, &status_text(naechste, aktiv));
+    eintrag(MF_GRAYED, 0, &status_text(naechste, aktiv, wdh));
     AppendMenuW(m, MF_SEPARATOR, 0, null());
     eintrag(if aktiv { MF_CHECKED } else { MF_UNCHECKED }, M_AKTIV, "Abfrage aktiv");
+    if wdh {
+        eintrag(0, M_WDH_BEENDEN, "Wiederholungen für heute beenden");
+    }
     eintrag(grau(naechste.is_none()), M_AUSSETZEN, "Nächste Abfrage aussetzen");
     eintrag(grau(laeuft), M_TEST, "Abfrage testen (ohne Herunterfahren)");
     eintrag(0, M_EINST, "Einstellungen …");
@@ -762,10 +795,12 @@ unsafe fn menue(h: HWND) {
             app(|a| {
                 if let Some(t) = a.naechste {
                     a.naechste = naechster_nach(&a.cfg, t);
+                    a.wiederholung = false;
                 }
             });
             anzeige_aktualisieren();
         }
+        M_WDH_BEENDEN => neu_planen(),
         M_TEST => countdown_oeffnen(true),
         M_EINST => einstellungen_oeffnen(),
         M_BEENDEN => {
@@ -891,6 +926,7 @@ fn main() {
             *a.borrow_mut() = Some(App {
                 cfg,
                 naechste,
+                wiederholung: false,
                 haupt: null_mut(),
                 einst: null_mut(),
                 countdown: null_mut(),

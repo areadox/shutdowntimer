@@ -18,6 +18,7 @@ Herunterladen, an einen beliebigen Ort legen und starten – keine Installation 
 - **Tray-Symbol** mit Tooltip („Nächste Abfrage: heute 23:00“)
 - **Linksklick** öffnet die Einstellungen, **Rechtsklick** das Menü:
   - Abfrage aktiv (an/aus)
+  - Wiederholungen für heute beenden (nur sichtbar, wenn eine Wiederholung ansteht)
   - Nächste Abfrage aussetzen
   - Abfrage testen (15-Sekunden-Countdown, fährt nicht herunter)
   - Einstellungen …
@@ -30,7 +31,13 @@ Herunterladen, an einen beliebigen Ort legen und starten – keine Installation 
   - Programme zwangsweise beenden (`shutdown /f` – ungespeicherte Daten gehen verloren)
   - Mit Windows starten (Eintrag unter `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`)
 - **Countdown-Fenster** immer im Vordergrund, mit Restzeit und Fortschrittsbalken
-  (in den letzten 10 Sekunden rot); Buttons „PC anlassen“ und „Jetzt herunterfahren“
+  (in den letzten 10 Sekunden rot). Buttons:
+  - **Anlassen (X Min.)** – PC bleibt an, nach X Minuten wird erneut gefragt
+  - **Heute nicht mehr fragen** – PC bleibt an, die Wiederholungen werden abgebrochen;
+    erst zur nächsten regulären Uhrzeit wird wieder gefragt
+  - **Jetzt herunterfahren**
+
+  Steht „Danach erneut fragen“ auf 0, gibt es nur „PC anlassen“ und „Jetzt herunterfahren“.
 - War der PC zum geplanten Zeitpunkt im Standby, wird die Abfrage nicht nachgeholt
   (Kulanz 5 Minuten), sondern auf den nächsten Termin verschoben
 - Nur eine Instanz: ein zweiter Start öffnet die Einstellungen der laufenden Instanz
