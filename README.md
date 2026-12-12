@@ -88,3 +88,9 @@ shutdowntimer/
 - Ein bereits ausgelöstes Herunterfahren lässt sich (solange noch möglich) mit `shutdown /a` abbrechen.
 - In Spielen im exklusiven Vollbildmodus kann das Countdown-Fenster verdeckt sein – im
   randlosen Fenstermodus erscheint es zuverlässig im Vordergrund.
+
+## Lizenz
+
+Copyright (C) 2026 areadox
+
+Auto-Shutdown ist freie Software: Sie dürfen es unter den Bedingungen der **GNU General Public License, Version 3** oder (nach Ihrer Wahl) jeder späteren Version weitergeben und verändern – auch gewerblich. Wer eine veränderte Version weitergibt, muss deren Quellcode ebenfalls unter der GPL offenlegen. Auto-Shutdown wird ohne jede Gewährleistung bereitgestellt. Den vollständigen Text finden Sie in [LICENSE](LICENSE).

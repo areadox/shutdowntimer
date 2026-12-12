@@ -1,6 +1,7 @@
 [package]
 name = "auto-shutdown"
 version = "0.2.1"
+license = "GPL-3.0-or-later"
 edition = "2021"
 description = "Tray-Programm: fährt den Windows-PC zu einer einstellbaren Uhrzeit herunter, wenn die Abfrage nicht bestätigt wird."
 authors = ["Areadox"]
