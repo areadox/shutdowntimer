@@ -96,6 +96,10 @@ shutdowntimer/
 - In games running in exclusive fullscreen mode the countdown window may be hidden – in
   borderless window mode it reliably appears in the foreground.
 
+## Support
+
+If the program helps you, I'd appreciate a coffee: [ko-fi.com/areadox](https://ko-fi.com/areadox) – voluntary, no strings attached.
+
 ## Licence
 
 Copyright (C) 2026 areadox
