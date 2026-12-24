@@ -93,6 +93,10 @@ shutdowntimer/
 - In Spielen im exklusiven Vollbildmodus kann das Countdown-Fenster verdeckt sein – im
   randlosen Fenstermodus erscheint es zuverlässig im Vordergrund.
 
+## Unterstützen
+
+Wenn Ihnen das Programm hilft, freue ich mich über einen Kaffee: [ko-fi.com/areadox](https://ko-fi.com/areadox) – freiwillig und ohne Gegenleistung.
+
 ## Lizenz
 
 Copyright (C) 2026 areadox
