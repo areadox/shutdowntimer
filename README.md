@@ -1,5 +1,7 @@
 # Auto-Shutdown
 
+🇩🇪 Deutsch · [🇬🇧 English](README.en.md)
+
 Kleines Windows-Tool in Rust, das im Infobereich (Tray) läuft:
 Zur eingestellten Uhrzeit erscheint ein Countdown-Fenster. Wird es nicht rechtzeitig mit
 **„PC anlassen“** bestätigt, fährt der PC herunter.
