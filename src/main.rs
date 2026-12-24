@@ -5,6 +5,8 @@
 
 #![windows_subsystem = "windows"]
 
+mod sprache;
+
 use chrono::{Datelike, Duration, Local, NaiveDateTime, NaiveTime, Timelike};
 use std::cell::RefCell;
 use std::ffi::c_void;
@@ -13,6 +15,7 @@ use std::process::Command;
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use sprache::{en, t, Sprache};
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::Diagnostics::Debug::MessageBeep;
@@ -58,6 +61,7 @@ const ID_AKTIV: i32 = 104;
 const ID_ERZWINGEN: i32 = 105;
 const ID_AUTOSTART: i32 = 106;
 const ID_STATUS: i32 = 107;
+const ID_SPRACHE: i32 = 108;
 const ID_CD_TEXT: i32 = 201;
 const ID_CD_BALKEN: i32 = 202;
 const ID_ANLASSEN: i32 = 203;
@@ -94,11 +98,20 @@ struct Config {
     wiederholen: u32,
     aktiv: bool,
     erzwingen: bool,
+    sprache: Sprache,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { stunde: 23, minute: 0, vorwarnung: 120, wiederholen: 30, aktiv: true, erzwingen: false }
+        Config {
+            stunde: 23,
+            minute: 0,
+            vorwarnung: 120,
+            wiederholen: 30,
+            aktiv: true,
+            erzwingen: false,
+            sprache: Sprache::Auto,
+        }
     }
 }
 
@@ -126,6 +139,7 @@ impl Config {
                 "wiederholen" => c.wiederholen = v.parse().unwrap_or(c.wiederholen).min(720),
                 "aktiv" => c.aktiv = v == "1",
                 "erzwingen" => c.erzwingen = v == "1",
+                "sprache" => c.sprache = Sprache::aus_kuerzel(v),
                 _ => {}
             }
         }
@@ -133,7 +147,7 @@ impl Config {
     }
 
     fn speichern(&self) -> std::io::Result<()> {
-        let pfad = config_pfad().ok_or_else(|| std::io::Error::other("APPDATA nicht gefunden"))?;
+        let pfad = config_pfad().ok_or_else(|| std::io::Error::other(t("APPDATA nicht gefunden", "APPDATA not found")))?;
         if let Some(ordner) = pfad.parent() {
             std::fs::create_dir_all(ordner)?;
         }
@@ -141,13 +155,14 @@ impl Config {
         std::fs::write(
             pfad,
             format!(
-                "zeit={:02}:{:02}\nvorwarnung={}\nwiederholen={}\naktiv={}\nerzwingen={}\n",
+                "zeit={:02}:{:02}\nvorwarnung={}\nwiederholen={}\naktiv={}\nerzwingen={}\nsprache={}\n",
                 self.stunde,
                 self.minute,
                 self.vorwarnung,
                 self.wiederholen,
                 b(self.aktiv),
-                b(self.erzwingen)
+                b(self.erzwingen),
+                self.sprache.kuerzel()
             ),
         )
     }
@@ -238,30 +253,32 @@ fn naechster_nach(cfg: &Config, t: NaiveDateTime) -> Option<NaiveDateTime> {
     Some(if kandidat > t { kandidat } else { kandidat + Duration::days(1) })
 }
 
-fn zeit_text(t: NaiveDateTime) -> String {
+fn zeit_text(termin: NaiveDateTime) -> String {
     let heute = jetzt().date();
-    let uhr = format!("{:02}:{:02}", t.hour(), t.minute());
-    if t.date() == heute {
-        format!("heute {uhr}")
-    } else if Some(t.date()) == heute.succ_opt() {
-        format!("morgen {uhr}")
+    let uhr = format!("{:02}:{:02}", termin.hour(), termin.minute());
+    if termin.date() == heute {
+        format!("{} {uhr}", t("heute", "today"))
+    } else if Some(termin.date()) == heute.succ_opt() {
+        format!("{} {uhr}", t("morgen", "tomorrow"))
     } else {
         const TAGE: [&str; 7] = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
-        format!(
-            "{} {:02}.{:02}. {uhr}",
-            TAGE[t.weekday().num_days_from_monday() as usize],
-            t.day(),
-            t.month()
-        )
+        const TAGE_EN: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+        let tag = termin.weekday().num_days_from_monday() as usize;
+        if en() {
+            format!("{} {:02}/{:02} {uhr}", TAGE_EN[tag], termin.day(), termin.month())
+        } else {
+            format!("{} {:02}.{:02}. {uhr}", TAGE[tag], termin.day(), termin.month())
+        }
     }
 }
 
 fn status_text(naechste: Option<NaiveDateTime>, aktiv: bool, wiederholung: bool) -> String {
+    let titel = t("Nächste Abfrage", "Next prompt");
     match naechste {
-        Some(t) if wiederholung => format!("Nächste Abfrage: {} (Wiederholung)", zeit_text(t)),
-        Some(t) => format!("Nächste Abfrage: {}", zeit_text(t)),
-        None if aktiv => "Abfrage läuft gerade".to_string(),
-        None => "Abfrage ist deaktiviert".to_string(),
+        Some(n) if wiederholung => format!("{titel}: {} ({})", zeit_text(n), t("Wiederholung", "repeat")),
+        Some(n) => format!("{titel}: {}", zeit_text(n)),
+        None if aktiv => t("Abfrage läuft gerade", "Prompt is showing").to_string(),
+        None => t("Abfrage ist deaktiviert", "Prompt is disabled").to_string(),
     }
 }
 
@@ -425,7 +442,7 @@ unsafe fn einstellungen_oeffnen() {
         WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
         WS_EX_CONTROLPARENT,
         380,
-        300,
+        336,
         false,
     );
     if h.is_null() {
@@ -442,7 +459,7 @@ unsafe fn einstellungen_aufbauen(h: HWND) {
     let (cfg, font) = app(|a| (a.cfg.clone(), a.font));
     let label = |y: i32, text: &str| ctrl(h, "Static", text, 0, 0, 16, y + 4, 230, 20, -1, font);
 
-    label(14, "Uhrzeit der Abfrage");
+    label(14, t("Uhrzeit der Abfrage", "Time of the prompt"));
     let zeit = ctrl(h, "SysDateTimePick32", "", WS_TABSTOP | DTS_TIMEFORMAT, 0, 250, 12, 114, 26, ID_ZEIT, font);
     let mut st: SYSTEMTIME = std::mem::zeroed();
     GetLocalTime(&mut st);
@@ -454,12 +471,12 @@ unsafe fn einstellungen_aufbauen(h: HWND) {
     SendMessageW(zeit, DTM_SETSYSTEMTIME, GDT_VALID as WPARAM, &st as *const SYSTEMTIME as LPARAM);
 
     let zahl = WS_TABSTOP | ES_NUMBER as u32 | ES_AUTOHSCROLL as u32;
-    label(48, "Vorwarnzeit (Sekunden)");
+    label(48, t("Vorwarnzeit (Sekunden)", "Warning time (seconds)"));
     ctrl(h, "Edit", &cfg.vorwarnung.to_string(), zahl, WS_EX_CLIENTEDGE, 250, 46, 114, 24, ID_VORWARN, font);
 
-    label(82, "Danach erneut fragen (Minuten)");
+    label(82, t("Danach erneut fragen (Minuten)", "Ask again afterwards (minutes)"));
     ctrl(h, "Edit", &cfg.wiederholen.to_string(), zahl, WS_EX_CLIENTEDGE, 250, 80, 114, 24, ID_WIEDERHOLEN, font);
-    ctrl(h, "Static", "0 = erst am nächsten Tag wieder fragen", 0, 0, 16, 108, 348, 18, -1, font);
+    ctrl(h, "Static", t("0 = erst am nächsten Tag wieder fragen", "0 = do not ask again until the next day"), 0, 0, 16, 108, 348, 18, -1, font);
 
     let check = |y: i32, text: &str, id: i32, an: bool| {
         let c = ctrl(h, "Button", text, WS_TABSTOP | BS_AUTOCHECKBOX as u32, 0, 16, y, 348, 22, id, font);
@@ -467,14 +484,24 @@ unsafe fn einstellungen_aufbauen(h: HWND) {
             SendMessageW(c, BM_SETCHECK, BST_CHECKED as WPARAM, 0);
         }
     };
-    check(138, "Abfrage aktiv", ID_AKTIV, cfg.aktiv);
-    check(164, "Programme zwangsweise beenden (ungespeichertes geht verloren)", ID_ERZWINGEN, cfg.erzwingen);
-    check(190, "Mit Windows starten", ID_AUTOSTART, autostart_aktiv());
+    check(138, t("Abfrage aktiv", "Prompt active"), ID_AKTIV, cfg.aktiv);
+    check(164, t("Programme zwangsweise beenden (ungespeichertes geht verloren)", "Force programs to close (unsaved work is lost)"), ID_ERZWINGEN, cfg.erzwingen);
+    check(190, t("Mit Windows starten", "Start with Windows"), ID_AUTOSTART, autostart_aktiv());
 
-    ctrl(h, "Static", "", 0, 0, 16, 226, 348, 20, ID_STATUS, font);
+    // Beschriftung bewusst in beiden Sprachen, damit man immer zurückfindet
+    label(220, "Sprache / Language");
+    let liste = WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST as u32;
+    let auswahl = ctrl(h, "ComboBox", "", liste, 0, 250, 220, 114, 120, ID_SPRACHE, font);
+    for eintrag in [t("Automatisch", "Automatic"), "Deutsch", "English"] {
+        let v = w(eintrag);
+        SendMessageW(auswahl, CB_ADDSTRING, 0, v.as_ptr() as LPARAM);
+    }
+    SendMessageW(auswahl, CB_SETCURSEL, cfg.sprache.index(), 0);
 
-    ctrl(h, "Button", "Speichern", WS_TABSTOP | BS_DEFPUSHBUTTON as u32, 0, 156, 258, 100, 30, ID_OK, font);
-    ctrl(h, "Button", "Abbrechen", WS_TABSTOP | BS_PUSHBUTTON as u32, 0, 264, 258, 100, 30, ID_ABBRECHEN, font);
+    ctrl(h, "Static", "", 0, 0, 16, 262, 348, 20, ID_STATUS, font);
+
+    ctrl(h, "Button", t("Speichern", "Save"), WS_TABSTOP | BS_DEFPUSHBUTTON as u32, 0, 156, 294, 100, 30, ID_OK, font);
+    ctrl(h, "Button", t("Abbrechen", "Cancel"), WS_TABSTOP | BS_PUSHBUTTON as u32, 0, 264, 294, 100, 30, ID_ABBRECHEN, font);
 }
 
 unsafe fn ist_angehakt(h: HWND, id: i32) -> bool {
@@ -497,10 +524,10 @@ unsafe fn einstellungen_uebernehmen(h: HWND) -> bool {
             }
         }
     };
-    let Some(vorwarnung) = zahl_lesen(ID_VORWARN, 10, 3600, "Die Vorwarnzeit muss zwischen 10 und 3600 Sekunden liegen.") else {
+    let Some(vorwarnung) = zahl_lesen(ID_VORWARN, 10, 3600, t("Die Vorwarnzeit muss zwischen 10 und 3600 Sekunden liegen.", "The warning time must be between 10 and 3600 seconds.")) else {
         return false;
     };
-    let Some(wiederholen) = zahl_lesen(ID_WIEDERHOLEN, 0, 720, "„Erneut fragen“ muss zwischen 0 und 720 Minuten liegen.") else {
+    let Some(wiederholen) = zahl_lesen(ID_WIEDERHOLEN, 0, 720, t("„Erneut fragen“ muss zwischen 0 und 720 Minuten liegen.", "“Ask again” must be between 0 and 720 minutes.")) else {
         return false;
     };
 
@@ -511,12 +538,14 @@ unsafe fn einstellungen_uebernehmen(h: HWND) -> bool {
         wiederholen,
         aktiv: ist_angehakt(h, ID_AKTIV),
         erzwingen: ist_angehakt(h, ID_ERZWINGEN),
+        sprache: Sprache::aus_index(SendMessageW(GetDlgItem(h, ID_SPRACHE), CB_GETCURSEL, 0, 0) as usize),
     };
+    sprache::setzen(cfg.sprache);
     if let Err(e) = cfg.speichern() {
-        meldung(h, &format!("Die Einstellungen konnten nicht gespeichert werden:\n{e}"), MB_ICONWARNING);
+        meldung(h, &format!("{}\n{e}", t("Die Einstellungen konnten nicht gespeichert werden:", "The settings could not be saved:")), MB_ICONWARNING);
     }
     if !autostart_setzen(ist_angehakt(h, ID_AUTOSTART)) {
-        meldung(h, "Der Autostart-Eintrag konnte nicht geändert werden.", MB_ICONWARNING);
+        meldung(h, t("Der Autostart-Eintrag konnte nicht geändert werden.", "The autostart entry could not be changed."), MB_ICONWARNING);
     }
     app(|a| a.cfg = cfg);
     neu_planen();
@@ -561,11 +590,16 @@ unsafe extern "system" fn proc_einst(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
 // Countdown-Fenster
 // ---------------------------------------------------------------------------
 fn countdown_text(rest: u32, test: bool) -> String {
-    let zeit = if rest >= 60 { format!("{}:{:02} Minuten", rest / 60, rest % 60) } else { format!("{rest} Sekunden") };
-    if test {
-        format!("TEST – ohne Bestätigung in {zeit} (fährt nicht herunter)")
+    let zeit = if rest >= 60 {
+        format!("{}:{:02} {}", rest / 60, rest % 60, t("Minuten", "minutes"))
     } else {
-        format!("Ohne Bestätigung wird der PC in {zeit} heruntergefahren.")
+        format!("{rest} {}", t("Sekunden", "seconds"))
+    };
+    match (test, en()) {
+        (true, false) => format!("TEST – ohne Bestätigung in {zeit} (fährt nicht herunter)"),
+        (true, true) => format!("TEST – without confirmation in {zeit} (does not shut down)"),
+        (false, false) => format!("Ohne Bestätigung wird der PC in {zeit} heruntergefahren."),
+        (false, true) => format!("Without confirmation the PC will shut down in {zeit}."),
     }
 }
 
@@ -610,20 +644,20 @@ unsafe fn countdown_oeffnen(test: bool) {
 
 unsafe fn countdown_aufbauen(h: HWND) {
     let (font, gross, rest, test, wiederholen) = app(|a| (a.font, a.font_gross, a.rest, a.test, a.cfg.wiederholen));
-    ctrl(h, "Static", "Der PC wird gleich heruntergefahren", 0, 0, 20, 16, 420, 30, -1, gross);
+    ctrl(h, "Static", t("Der PC wird gleich heruntergefahren", "The PC is about to shut down"), 0, 0, 20, 16, 420, 30, -1, gross);
     ctrl(h, "Static", &countdown_text(rest, test), 0, 0, 20, 50, 420, 20, ID_CD_TEXT, font);
     let balken = ctrl(h, "msctls_progress32", "", PBS_SMOOTH, 0, 20, 78, 420, 16, ID_CD_BALKEN, font);
     SendMessageW(balken, PBM_SETRANGE32, 0, rest as LPARAM);
     SendMessageW(balken, PBM_SETPOS, rest as WPARAM, 0);
     // „Heute nicht mehr fragen“ nur, wenn überhaupt wiederholt würde
     if wiederholen > 0 {
-        let anlassen = format!("Anlassen ({wiederholen} Min.)");
+        let anlassen = if en() { format!("Keep on ({wiederholen} min)") } else { format!("Anlassen ({wiederholen} Min.)") };
         ctrl(h, "Button", &anlassen, WS_TABSTOP | BS_DEFPUSHBUTTON as u32, 0, 20, 116, 136, 36, ID_ANLASSEN, font);
-        ctrl(h, "Button", "Heute nicht mehr fragen", WS_TABSTOP | BS_PUSHBUTTON as u32, 0, 162, 116, 136, 36, ID_NICHT_MEHR, font);
-        ctrl(h, "Button", "Jetzt herunterfahren", WS_TABSTOP | BS_PUSHBUTTON as u32, 0, 304, 116, 136, 36, ID_JETZT, font);
+        ctrl(h, "Button", t("Heute nicht mehr fragen", "Don't ask again today"), WS_TABSTOP | BS_PUSHBUTTON as u32, 0, 162, 116, 136, 36, ID_NICHT_MEHR, font);
+        ctrl(h, "Button", t("Jetzt herunterfahren", "Shut down now"), WS_TABSTOP | BS_PUSHBUTTON as u32, 0, 304, 116, 136, 36, ID_JETZT, font);
     } else {
-        ctrl(h, "Button", "PC anlassen", WS_TABSTOP | BS_DEFPUSHBUTTON as u32, 0, 20, 116, 207, 36, ID_ANLASSEN, font);
-        ctrl(h, "Button", "Jetzt herunterfahren", WS_TABSTOP | BS_PUSHBUTTON as u32, 0, 233, 116, 207, 36, ID_JETZT, font);
+        ctrl(h, "Button", t("PC anlassen", "Keep PC on"), WS_TABSTOP | BS_DEFPUSHBUTTON as u32, 0, 20, 116, 207, 36, ID_ANLASSEN, font);
+        ctrl(h, "Button", t("Jetzt herunterfahren", "Shut down now"), WS_TABSTOP | BS_PUSHBUTTON as u32, 0, 233, 116, 207, 36, ID_JETZT, font);
     }
     SetTimer(h, TIMER_COUNTDOWN, 1000, None);
 }
@@ -660,8 +694,8 @@ unsafe fn countdown_ende(aktion: Ende) {
 
     if test {
         let text = match aktion {
-            Ende::Herunterfahren => "Test: Jetzt würde der PC heruntergefahren.",
-            Ende::NichtMehrFragen => "Test: Wiederholungen würden jetzt abgebrochen (PC bleibt an).",
+            Ende::Herunterfahren => t("Test: Jetzt würde der PC heruntergefahren.", "Test: the PC would shut down now."),
+            Ende::NichtMehrFragen => t("Test: Wiederholungen würden jetzt abgebrochen (PC bleibt an).", "Test: repeats would be cancelled now (PC stays on)."),
             Ende::Anlassen => return,
         };
         meldung(null_mut(), text, MB_ICONINFORMATION);
@@ -695,7 +729,7 @@ unsafe fn herunterfahren(erzwingen: bool) {
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
     if let Err(e) = cmd.spawn() {
-        meldung(null_mut(), &format!("Herunterfahren fehlgeschlagen:\n{e}"), MB_ICONERROR);
+        meldung(null_mut(), &format!("{}\n{e}", t("Herunterfahren fehlgeschlagen:", "Shutting down failed:")), MB_ICONERROR);
     }
 }
 
@@ -759,15 +793,15 @@ unsafe fn menue(h: HWND) {
 
     eintrag(MF_GRAYED, 0, &status_text(naechste, aktiv, wdh));
     AppendMenuW(m, MF_SEPARATOR, 0, null());
-    eintrag(if aktiv { MF_CHECKED } else { MF_UNCHECKED }, M_AKTIV, "Abfrage aktiv");
+    eintrag(if aktiv { MF_CHECKED } else { MF_UNCHECKED }, M_AKTIV, t("Abfrage aktiv", "Prompt active"));
     if wdh {
-        eintrag(0, M_WDH_BEENDEN, "Wiederholungen für heute beenden");
+        eintrag(0, M_WDH_BEENDEN, t("Wiederholungen für heute beenden", "End repeats for today"));
     }
-    eintrag(grau(naechste.is_none()), M_AUSSETZEN, "Nächste Abfrage aussetzen");
-    eintrag(grau(laeuft), M_TEST, "Abfrage testen (ohne Herunterfahren)");
-    eintrag(0, M_EINST, "Einstellungen …");
+    eintrag(grau(naechste.is_none()), M_AUSSETZEN, t("Nächste Abfrage aussetzen", "Skip next prompt"));
+    eintrag(grau(laeuft), M_TEST, t("Abfrage testen (ohne Herunterfahren)", "Test prompt (without shutting down)"));
+    eintrag(0, M_EINST, t("Einstellungen …", "Settings …"));
     AppendMenuW(m, MF_SEPARATOR, 0, null());
-    eintrag(0, M_BEENDEN, "Beenden");
+    eintrag(0, M_BEENDEN, t("Beenden", "Quit"));
     SetMenuDefaultItem(m, M_EINST as u32, 0);
 
     let mut pt = POINT { x: 0, y: 0 };
@@ -921,6 +955,7 @@ fn main() {
         let icon_klein = icon_laden(SM_CXSMICON, SM_CYSMICON);
 
         let cfg = Config::laden();
+        sprache::setzen(cfg.sprache);
         let naechste = naechster_nach(&cfg, jetzt());
         APP.with(|a| {
             *a.borrow_mut() = Some(App {
@@ -943,11 +978,11 @@ fn main() {
         klasse_registrieren(KLASSE_EINST, proc_einst, icon_gross, icon_klein);
         klasse_registrieren(KLASSE_COUNTDOWN, proc_countdown, icon_gross, icon_klein);
 
-        let (k, t) = (w(KLASSE_HAUPT), w(TITEL));
+        let (k, titel) = (w(KLASSE_HAUPT), w(TITEL));
         let haupt = CreateWindowExW(
             0,
             k.as_ptr(),
-            t.as_ptr(),
+            titel.as_ptr(),
             WS_OVERLAPPEDWINDOW,
             0,
             0,
@@ -959,7 +994,7 @@ fn main() {
             null(),
         );
         if haupt.is_null() {
-            meldung(null_mut(), "Das Programm konnte nicht gestartet werden.", MB_ICONERROR);
+            meldung(null_mut(), t("Das Programm konnte nicht gestartet werden.", "The program could not be started."), MB_ICONERROR);
             return;
         }
         app(|a| a.haupt = haupt);
@@ -975,7 +1010,7 @@ fn main() {
         if autostart {
             tray(NIM_ADD, None);
         } else {
-            tray(NIM_ADD, Some((TITEL, "Läuft im Infobereich. Rechtsklick auf das Symbol öffnet das Menü.")));
+            tray(NIM_ADD, Some((TITEL, t("Läuft im Infobereich. Rechtsklick auf das Symbol öffnet das Menü.", "Running in the notification area. Right-click the icon to open the menu."))));
         }
         SetTimer(haupt, TIMER_PRUEFEN, 5000, None);
 

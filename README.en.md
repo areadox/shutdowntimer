@@ -4,7 +4,7 @@
 
 A small Windows tool written in Rust that runs in the notification area (tray):
 at the configured time a countdown window appears. If it is not confirmed in time with
-**“PC anlassen”** (keep PC on), the PC shuts down.
+**“Keep PC on”**, the PC shuts down.
 
 ## Download
 
@@ -17,9 +17,10 @@ Download it, put it anywhere you like and start it – no installation needed.
 
 ## Features
 
-The program's interface is German; the labels are translated here.
+The interface is available in German and English. By default it follows the Windows
+language; you can change it in the settings window.
 
-- **Tray icon** with tooltip (“Nächste Abfrage: heute 23:00” – next prompt: today 23:00)
+- **Tray icon** with tooltip (“Next prompt: today 23:00”)
 - **Left-click** opens the settings, **right-click** the menu:
   - Prompt active (on/off)
   - End repeats for today (only visible if a repeat is pending)
@@ -30,18 +31,19 @@ The program's interface is German; the labels are translated here.
 - **Settings window**
   - Time of the prompt
   - Warning time in seconds (10–3600)
-  - Ask again after X minutes if “PC anlassen” was chosen (0 = not until the next day)
+  - Ask again after X minutes if “Keep on” was chosen (0 = not until the next day)
   - Prompt active
   - Force programs to close (`shutdown /f` – unsaved data is lost)
   - Start with Windows (entry under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`)
+  - Language: automatic (follows Windows), Deutsch or English
 - **Countdown window** always on top, with remaining time and progress bar
   (red during the last 10 seconds). Buttons:
-  - **Anlassen (X Min.)** (keep on) – PC stays on, asks again after X minutes
-  - **Heute nicht mehr fragen** (don't ask again today) – PC stays on, the repeats are cancelled;
+  - **Keep on (X min)** – PC stays on, asks again after X minutes
+  - **Don't ask again today** – PC stays on, the repeats are cancelled;
     the next prompt appears at the next regular time
-  - **Jetzt herunterfahren** (shut down now)
+  - **Shut down now**
 
-  If “Danach erneut fragen” (ask again afterwards) is set to 0, there are only “PC anlassen” and “Jetzt herunterfahren”.
+  If “Ask again afterwards” is set to 0, there are only “Keep PC on” and “Shut down now”.
 - If the PC was in standby at the scheduled time, the prompt is not made up for
   (5 minutes' grace) but moved to the next scheduled time
 - Single instance: starting it a second time opens the settings of the running instance
@@ -84,7 +86,8 @@ shutdowntimer/
 │  ├─ app.rc           resource script (icon, manifest, file info)
 │  ├─ app.manifest     modern controls + DPI
 │  └─ icon.ico         program icon
-└─ src/main.rs         program (pure Win32 API via windows-sys)
+├─ src/main.rs         program (pure Win32 API via windows-sys)
+└─ src/sprache.rs      language selection (German/English)
 ```
 
 ## Notes

@@ -32,6 +32,7 @@ Herunterladen, an einen beliebigen Ort legen und starten – keine Installation 
   - Abfrage aktiv
   - Programme zwangsweise beenden (`shutdown /f` – ungespeicherte Daten gehen verloren)
   - Mit Windows starten (Eintrag unter `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`)
+  - Sprache: automatisch (nach Windows), Deutsch oder English
 - **Countdown-Fenster** immer im Vordergrund, mit Restzeit und Fortschrittsbalken
   (in den letzten 10 Sekunden rot). Buttons:
   - **Anlassen (X Min.)** – PC bleibt an, nach X Minuten wird erneut gefragt
@@ -82,7 +83,8 @@ shutdowntimer/
 │  ├─ app.rc           Ressourcen-Skript (Symbol, Manifest, Dateiinfos)
 │  ├─ app.manifest     moderne Steuerelemente + DPI
 │  └─ icon.ico         Programmsymbol
-└─ src/main.rs         Programm (reine Win32-API über windows-sys)
+├─ src/main.rs         Programm (reine Win32-API über windows-sys)
+└─ src/sprache.rs      Texte Deutsch/Englisch
 ```
 
 ## Hinweise
